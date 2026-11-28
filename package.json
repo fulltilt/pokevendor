@@ -15,8 +15,11 @@
     "embed:eval": "node --import tsx scripts/eval-embedding-retrieval.ts",
     "seed:set": "node --import tsx scripts/seed-set-images.ts",
     "sync:tcgplayer-ids": "node --import tsx scripts/sync-tcgplayer-ids.ts",
+    "sync:tcgplayer-products": "node --import tsx scripts/sync-tcgplayer-products.ts",
     "db:backup": "./scripts/backup-db.sh",
-    "db:restore": "./scripts/restore-db.sh"
+    "db:restore": "./scripts/restore-db.sh",
+    "db:export-cards": "./scripts/export-card-data.sh",
+    "db:merge-cards": "./scripts/merge-card-data.sh"
   },
   "workspaces": [
     "apps/api",

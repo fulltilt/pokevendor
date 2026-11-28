@@ -16,6 +16,7 @@ model Card {
   id             String          @id
   data           Json
   tcgPlayerId    String?
+  tcgPlayerGroupId Int?
   embedding      Unsupported("vector")?
   embeddings     CardEmbedding[]
   hashes         CardHash[]

@@ -41,11 +41,30 @@ const applyTopLevelPrice = (prices: PriceMap, marketPrice: unknown): void => {
   }
 };
 
+// Cards with a holo print are usually tracked by it; otherwise fall back to the normal/reverse prints.
+const PRINTING_PREFERENCE = [
+  "holofoil",
+  "normal",
+  "reverse holofoil",
+  "1st edition holofoil",
+  "unlimited holofoil",
+  "1st edition",
+  "unlimited",
+];
+
+const pickPrinting = (printings: string[]): string | null => {
+  const available = new Set(printings);
+  return (
+    PRINTING_PREFERENCE.find((p) => available.has(p)) ?? printings[0] ?? null
+  );
+};
+
 const pickBucketMarketPrice = (
   result: unknown,
   targetCondition: "near mint" | "lightly played" | "moderately played",
+  printing: string | null,
 ): number | null => {
-  if (!Array.isArray(result)) return null;
+  if (!Array.isArray(result) || !printing) return null;
 
   const row = result.find((entry) => {
     if (!entry || typeof entry !== "object") return false;
@@ -61,7 +80,7 @@ const pickBucketMarketPrice = (
 
     return (
       condition === targetCondition &&
-      variant === "holofoil" &&
+      variant === printing &&
       language === "english"
     );
   });
@@ -83,13 +102,79 @@ const parseLivePrices = (payload: unknown): PriceMap => {
     marketPrice?: unknown;
   };
 
-  prices.nm = pickBucketMarketPrice(data.result, "near mint");
-  prices.lp = pickBucketMarketPrice(data.result, "lightly played");
-  prices.mp = pickBucketMarketPrice(data.result, "moderately played");
+  const rows = Array.isArray(data.result) ? data.result : [];
+  const englishPrintings = [
+    ...new Set(
+      rows
+        .filter(
+          (r) =>
+            normalizeText((r as { language?: unknown })?.language) ===
+            "english",
+        )
+        .map((r) => normalizeText((r as { variant?: unknown })?.variant))
+        .filter((v): v is string => v !== null),
+    ),
+  ];
+  const printing = pickPrinting(englishPrintings);
+
+  prices.nm = pickBucketMarketPrice(data.result, "near mint", printing);
+  prices.lp = pickBucketMarketPrice(data.result, "lightly played", printing);
+  prices.mp = pickBucketMarketPrice(data.result, "moderately played", printing);
 
   applyTopLevelPrice(prices, data.marketPrice);
 
   return prices;
+};
+
+type TcgcsvPriceRow = {
+  productId: number;
+  marketPrice: number | null;
+  midPrice: number | null;
+  subTypeName: string;
+};
+
+const TCGCSV_CACHE_MS = 6 * 60 * 60 * 1000;
+const tcgcsvPriceCache = new Map<
+  number,
+  { fetchedAt: number; rows: Promise<TcgcsvPriceRow[]> }
+>();
+
+// TCGCSV mirrors TCGPlayer's daily market prices per group (NM only).
+const getTcgcsvGroupPrices = (groupId: number): Promise<TcgcsvPriceRow[]> => {
+  const cached = tcgcsvPriceCache.get(groupId);
+  if (cached && Date.now() - cached.fetchedAt < TCGCSV_CACHE_MS) {
+    return cached.rows;
+  }
+
+  const rows = axios
+    .get(`https://tcgcsv.com/tcgplayer/3/${groupId}/prices`, {
+      headers: { "User-Agent": "pokevendor/1.0" },
+      timeout: 8000,
+    })
+    .then((res) => (res.data?.results ?? []) as TcgcsvPriceRow[]);
+  rows.catch(() => tcgcsvPriceCache.delete(groupId));
+  tcgcsvPriceCache.set(groupId, { fetchedAt: Date.now(), rows });
+  return rows;
+};
+
+const getTcgcsvPrices = async (
+  groupId: number,
+  productId: string,
+): Promise<PriceMap> => {
+  const rows = (await getTcgcsvGroupPrices(groupId)).filter(
+    (r) => String(r.productId) === productId,
+  );
+  const printing = pickPrinting(
+    rows.map((r) => r.subTypeName.trim().toLowerCase()),
+  );
+  const row = rows.find(
+    (r) => r.subTypeName.trim().toLowerCase() === printing,
+  );
+  return {
+    nm: toFiniteNumber(row?.marketPrice ?? row?.midPrice ?? null),
+    lp: null,
+    mp: null,
+  };
 };
 
 const hasAnyPrice = (prices: PriceMap): boolean =>
@@ -750,7 +835,7 @@ router.get("/:id/prices", async (req: Request, res: Response) => {
 
     const card = await prisma.card.findUnique({
       where: { id },
-      select: { tcgPlayerId: true, data: true },
+      select: { tcgPlayerId: true, tcgPlayerGroupId: true },
     });
 
     if (!card) {
@@ -758,22 +843,21 @@ router.get("/:id/prices", async (req: Request, res: Response) => {
       return res.status(404).json({ error: "Card not found" });
     }
 
-    const tcgUrl = card.tcgPlayerId
-      ? `https://www.tcgplayer.com/product/${card.tcgPlayerId}`
+    const tcgPlayerId = card.tcgPlayerId;
+    const tcgUrl = tcgPlayerId
+      ? `https://www.tcgplayer.com/product/${tcgPlayerId}`
       : null;
+    const respond = (prices: PriceMap, source: string) =>
+      res.json({ prices, tcgPlayerId, tcgUrl, source });
 
-    if (!card.tcgPlayerId) {
+    if (!tcgPlayerId) {
       console.log(`[PRICE] Card ${id} has no tcgPlayerId, using DB fallback`);
-      const fallbackPrices = await getFallbackPricesFromDb(id);
-      return res.json({ prices: fallbackPrices, tcgPlayerId: null, tcgUrl });
+      return respond(await getFallbackPricesFromDb(id), "db");
     }
 
     try {
-      console.log(
-        `[PRICE] Fetching from TCGPlayer API for ID ${card.tcgPlayerId}`,
-      );
       const priceRes = await axios.get(
-        `https://infinite-api.tcgplayer.com/price/history/${card.tcgPlayerId}/detailed?range=month`,
+        `https://infinite-api.tcgplayer.com/price/history/${tcgPlayerId}/detailed?range=month`,
         {
           headers: {
             "User-Agent":
@@ -788,27 +872,28 @@ router.get("/:id/prices", async (req: Request, res: Response) => {
 
       const prices = parseLivePrices(priceRes.data);
       if (hasAnyPrice(prices)) {
-        return res.json({ prices, tcgPlayerId: card.tcgPlayerId, tcgUrl });
+        return respond(prices, "tcgplayer");
       }
-
-      console.log(
-        `[PRICE] Live response had no usable prices, using DB fallback`,
-      );
-      const fallbackPrices = await getFallbackPricesFromDb(id);
-      return res.json({
-        prices: fallbackPrices,
-        tcgPlayerId: card.tcgPlayerId,
-        tcgUrl,
-      });
+      console.log(`[PRICE] Live response for ${id} had no usable prices`);
     } catch (error) {
-      console.error(`[PRICE] Error fetching from TCGPlayer:`, error);
-      const fallbackPrices = await getFallbackPricesFromDb(id);
-      return res.json({
-        prices: fallbackPrices,
-        tcgPlayerId: card.tcgPlayerId,
-        tcgUrl,
-      });
+      const status = axios.isAxiosError(error) ? error.response?.status : null;
+      console.warn(
+        `[PRICE] TCGPlayer live fetch failed for ${id}: ${status ?? String(error)}`,
+      );
     }
+
+    if (card.tcgPlayerGroupId) {
+      try {
+        const prices = await getTcgcsvPrices(card.tcgPlayerGroupId, tcgPlayerId);
+        if (hasAnyPrice(prices)) {
+          return respond(prices, "tcgcsv");
+        }
+      } catch (error) {
+        console.warn(`[PRICE] TCGCSV fetch failed for ${id}:`, String(error));
+      }
+    }
+
+    return respond(await getFallbackPricesFromDb(id), "db");
   } catch (error) {
     console.error("[PRICE] Card price fetch failed:", error);
     res.status(500).json({ error: "Failed to fetch prices" });
