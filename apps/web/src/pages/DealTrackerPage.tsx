@@ -856,7 +856,7 @@ export const DealTrackerPage: FC = () => {
           `Recognition matches ready (${cards.length})${bestNote}. Pick one to add.`,
         );
       } else {
-        setScanStatus("No matches found. Try manual search below.");
+        setScanStatus("No matches found. Try manual search above.");
       }
     } catch (error) {
       console.error("Scan recognize failed:", error);
@@ -864,7 +864,7 @@ export const DealTrackerPage: FC = () => {
       const message =
         axios.isAxiosError(error) && error.response?.data?.error
           ? String(error.response.data.error)
-          : "Recognition failed. Use manual search below.";
+          : "Recognition failed. Use manual search above.";
       setScanStatus(message);
     } finally {
       setLoadingScanCandidates(false);
@@ -1293,105 +1293,6 @@ export const DealTrackerPage: FC = () => {
                     onChange={(e) => setItemPrice(e.target.value)}
                   />
                 </label>
-              </div>
-
-              <div className="mobile-scan-panel">
-                <div className="context-panel-header">
-                  <h3>Scan Card (Camera)</h3>
-                  <p className="panel-description">
-                    Mobile-first capture flow. Recognition and auto-add are
-                    placeholders for now.
-                  </p>
-                </div>
-
-                <div className="mobile-scan-actions">
-                  <label className="btn-secondary mobile-scan-capture-btn">
-                    Take Photo
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="mobile-scan-file-input"
-                      onChange={handleScanPhotoSelected}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={clearScanPhoto}
-                    disabled={!scanPreviewUrl}
-                  >
-                    Clear
-                  </button>
-                </div>
-
-                {scanPreviewUrl && (
-                  <div className="mobile-scan-preview-wrap">
-                    <img
-                      src={scanPreviewUrl}
-                      alt="Card scan preview"
-                      className="mobile-scan-preview"
-                    />
-                    <span className="mobile-scan-photo-name">
-                      {scanPhotoName}
-                    </span>
-                  </div>
-                )}
-
-                <div className="mobile-scan-result">
-                  <span>{scanStatus}</span>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={!scanPhotoFile || loadingScanCandidates}
-                    onClick={() => void runScanRecognize()}
-                  >
-                    {loadingScanCandidates
-                      ? "Finding Matches..."
-                      : "Find Matches"}
-                  </button>
-                </div>
-
-                {scanCandidates.length > 0 && (
-                  <div className="scan-candidates-list">
-                    {scanCandidates.map((candidate) => (
-                      <div key={candidate.id} className="scan-candidate-card">
-                        {candidate.data.images?.small ? (
-                          <img
-                            src={candidate.data.images.small}
-                            alt={candidate.data.name ?? candidate.id}
-                            className="scan-candidate-thumb"
-                          />
-                        ) : (
-                          <div className="scan-candidate-thumb scan-candidate-thumb--empty" />
-                        )}
-                        <div className="scan-candidate-info">
-                          <span className="scan-candidate-name">
-                            {candidate.data.name ?? candidate.id}
-                          </span>
-                          <span className="scan-candidate-meta">
-                            {candidate.data.number
-                              ? `#${candidate.data.number}`
-                              : ""}
-                            {candidate.data.number && candidate.data.set?.name
-                              ? " · "
-                              : ""}
-                            {candidate.data.set?.name ?? ""}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={() =>
-                            void addScanCandidateToIncoming(candidate)
-                          }
-                        >
-                          Add to Incoming
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -2067,6 +1968,107 @@ export const DealTrackerPage: FC = () => {
                   )}
                 </section>
               ))}
+            </div>
+
+            <div className="context-panel">
+              <div className="mobile-scan-panel">
+                <div className="context-panel-header">
+                  <h3>Scan Card (Camera)</h3>
+                  <p className="panel-description">
+                    Mobile-first capture flow. Recognition and auto-add are
+                    placeholders for now.
+                  </p>
+                </div>
+
+                <div className="mobile-scan-actions">
+                  <label className="btn-secondary mobile-scan-capture-btn">
+                    Take Photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="mobile-scan-file-input"
+                      onChange={handleScanPhotoSelected}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={clearScanPhoto}
+                    disabled={!scanPreviewUrl}
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                {scanPreviewUrl && (
+                  <div className="mobile-scan-preview-wrap">
+                    <img
+                      src={scanPreviewUrl}
+                      alt="Card scan preview"
+                      className="mobile-scan-preview"
+                    />
+                    <span className="mobile-scan-photo-name">
+                      {scanPhotoName}
+                    </span>
+                  </div>
+                )}
+
+                <div className="mobile-scan-result">
+                  <span>{scanStatus}</span>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={!scanPhotoFile || loadingScanCandidates}
+                    onClick={() => void runScanRecognize()}
+                  >
+                    {loadingScanCandidates
+                      ? "Finding Matches..."
+                      : "Find Matches"}
+                  </button>
+                </div>
+
+                {scanCandidates.length > 0 && (
+                  <div className="scan-candidates-list">
+                    {scanCandidates.map((candidate) => (
+                      <div key={candidate.id} className="scan-candidate-card">
+                        {candidate.data.images?.small ? (
+                          <img
+                            src={candidate.data.images.small}
+                            alt={candidate.data.name ?? candidate.id}
+                            className="scan-candidate-thumb"
+                          />
+                        ) : (
+                          <div className="scan-candidate-thumb scan-candidate-thumb--empty" />
+                        )}
+                        <div className="scan-candidate-info">
+                          <span className="scan-candidate-name">
+                            {candidate.data.name ?? candidate.id}
+                          </span>
+                          <span className="scan-candidate-meta">
+                            {candidate.data.number
+                              ? `#${candidate.data.number}`
+                              : ""}
+                            {candidate.data.number && candidate.data.set?.name
+                              ? " · "
+                              : ""}
+                            {candidate.data.set?.name ?? ""}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() =>
+                            void addScanCandidateToIncoming(candidate)
+                          }
+                        >
+                          Add to Incoming
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </>
         )}
