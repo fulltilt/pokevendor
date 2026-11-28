@@ -14,6 +14,7 @@
     "embed:index": "node --import tsx scripts/create-embedding-hnsw-index.ts",
     "embed:eval": "node --import tsx scripts/eval-embedding-retrieval.ts",
     "seed:set": "node --import tsx scripts/seed-set-images.ts",
+    "import:set": "node --import tsx scripts/import-tcgdex-cards.ts",
     "sync:tcgplayer-ids": "node --import tsx scripts/sync-tcgplayer-ids.ts",
     "sync:tcgplayer-products": "node --import tsx scripts/sync-tcgplayer-products.ts",
     "db:backup": "./scripts/backup-db.sh",

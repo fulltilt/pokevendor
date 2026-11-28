@@ -274,9 +274,23 @@ const main = async () => {
   const warnings: string[] = [];
   const claimedProductIds = new Set<string>();
 
-  const isSameName = (product: TcgProduct, cardName: string | null) =>
-    cardName !== null &&
-    normalizeName(baseProductName(product.name)) === normalizeName(cardName);
+  // TCGPlayer sometimes abbreviates energy types, e.g. "Bubbly W Energy", "Fairy Charm G".
+  const TYPE_LETTERS: Record<string, string> = {
+    grass: "G", fire: "R", water: "W", lightning: "L", psychic: "P", fighting: "F",
+    darkness: "D", metal: "M", fairy: "Y", dragon: "N", colorless: "C",
+  };
+  const abbreviateTypes = (name: string) =>
+    name.replace(/\b(grass|fire|water|lightning|psychic|fighting|darkness|metal|fairy|dragon|colorless)\b(?=\s+energy\b|\s*$)/gi,
+      (word) => TYPE_LETTERS[word.toLowerCase()]);
+
+  const isSameName = (product: TcgProduct, cardName: string | null) => {
+    if (cardName === null) return false;
+    const productName = normalizeName(baseProductName(product.name));
+    return (
+      productName === normalizeName(cardName) ||
+      productName === normalizeName(abbreviateTypes(cardName))
+    );
+  };
 
   for (const card of cards) {
     const cardName = toStringOrNull(getField(card.data, ["name"]));

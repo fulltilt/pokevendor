@@ -1,38 +1,17 @@
 #!/usr/bin/env node
 
 /**
- * 1. Import cards from TCGDex API for specified sets
- * Usage: npx ts-node scripts/import-tcgdex-cards.ts [setname[:cardCount]] ...
+ * Import cards from the TCGdex API for one or more sets.
  *
- * Examples:
- * Import all cards from sets me03 and me04 using default counts:
- *   npx ts-node scripts/import-tcgdex-cards.ts me03 me04
- * Or with explicit set info: npx ts-node scripts/import-tcgdex-cards.ts me03:124 me04:122
+ * Usage: node --import tsx scripts/import-tcgdex-cards.ts <setId[:cardCount]> ...
+ *   node --import tsx scripts/import-tcgdex-cards.ts me06
+ *   node --import tsx scripts/import-tcgdex-cards.ts me05 me06:141
  *
- * Note:
- * get setId and set count from: https://api.tcgdex.net/v2/en/sets
+ * Set ids: https://api.tcgdex.net/v2/en/sets. Without a count, the set's total is fetched from TCGdex.
  *
- * 
- * 2. Get TCG Player ids
--google "[set name] price guide" to get TCG Player set links
-
-const links = Array.from(document.querySelectorAll('a[href^="/product/"]'));
-const xValues = links
-  .map((link) => {
-    const match = link?.getAttribute("href")?.match(/^\/product\/([^/]+)\//);
-    return match ? match[1] : null;
-  })
-  .filter(Boolean) // Remove nulls
-  .filter((_, i) => i % 2 === 0);
-console.log(xValues);
-
-Run the script in TCG Player (google "[set name] price guide") and sort by number. Remove the code card ids at the beginning. This is 
-
-
- * 3. Sync TCG Player ids to cards in database using sync-tcgplayer-ids.ts
-npm run sync:tcgplayer-ids -- \
-  --set-id [set id] \
-  --ids-file ./[set id].json
+ * Then link TCGPlayer products:
+ *   npm run sync:tcgplayer-products -- --set-id <setId> --dry-run
+ *   npm run sync:tcgplayer-products -- --set-id <setId>
  */
 
 import { Prisma, PrismaClient } from "@prisma/client";
@@ -241,22 +220,23 @@ async function importSetCards(setId: string, cardCount: number) {
  * Parse command line arguments
  * Format: "me03" or "me03:124"
  */
-function parseSetConfig(arg: string): SetConfig {
+async function parseSetConfig(arg: string): Promise<SetConfig> {
   const [setId, countStr] = arg.split(":");
 
-  // Known set card counts
-  const knownCounts: Record<string, number> = {
-    me01: 112,
-    me02: 114,
-    me03: 124,
-    me04: 122,
-  };
+  if (countStr) {
+    return { setId, cardCount: parseInt(countStr, 10) };
+  }
 
-  const cardCount = countStr
-    ? parseInt(countStr, 10)
-    : knownCounts[setId] || 100;
-
-  return { setId, cardCount };
+  const response = await fetch(`https://api.tcgdex.net/v2/en/sets/${setId}`);
+  if (!response.ok) {
+    throw new Error(`Set ${setId} not found on TCGdex (HTTP ${response.status})`);
+  }
+  const set = (await response.json()) as { cardCount?: { total?: number } };
+  const total = set.cardCount?.total;
+  if (!total) {
+    throw new Error(`TCGdex has no card count for ${setId}; pass it as ${setId}:<count>`);
+  }
+  return { setId, cardCount: total };
 }
 
 /**
@@ -267,18 +247,13 @@ async function main() {
 
   if (args.length === 0) {
     console.error(
-      "Usage: npx ts-node scripts/import-tcgdex-cards.ts <setId> [setId2] ...",
+      "Usage: node --import tsx scripts/import-tcgdex-cards.ts <setId[:cardCount]> ...",
     );
-    console.error(
-      "Example: npx ts-node scripts/import-tcgdex-cards.ts me03 me04",
-    );
-    console.error(
-      "Example: npx ts-node scripts/import-tcgdex-cards.ts me03:124 me04:122",
-    );
+    console.error("Example: node --import tsx scripts/import-tcgdex-cards.ts me06");
     process.exit(1);
   }
 
-  const sets = args.map(parseSetConfig);
+  const sets = await Promise.all(args.map(parseSetConfig));
 
   console.log("🚀 TCGDex Card Importer");
   console.log(`📋 Sets to import: ${sets.map((s) => s.setId).join(", ")}`);
