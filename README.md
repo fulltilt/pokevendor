@@ -191,6 +191,71 @@ docker compose up
 
 Your inventory, deals, and all card data will be restored.
 
+## Adding New Card Sets
+
+Card data comes from [TCGdex](https://api.tcgdex.net/v2/en/sets); TCGPlayer links (used for prices) are matched from the [TCGCSV](https://tcgcsv.com) catalog by collector number and card name.
+
+### One-time setup
+
+The scripts run on the host (not in Docker), so install dependencies and generate the Prisma client once:
+
+```bash
+npm install
+(cd apps/api && npx prisma generate)
+docker compose up -d db
+```
+
+### Steps
+
+1. Find the set id at https://api.tcgdex.net/v2/en/sets (e.g. `me06` for Delta Reign).
+
+2. Import the cards (the card count is fetched from TCGdex; pass `me06:141` to override):
+
+```bash
+npm run import:set -- me06
+```
+
+3. Preview the TCGPlayer links, then apply them:
+
+```bash
+npm run sync:tcgplayer-products -- --set-id me06 --dry-run
+npm run sync:tcgplayer-products -- --set-id me06
+```
+
+The summary should show `Name mismatches: 0` and `Unmatched cards: 0`. New cards are searchable and priced right away; no API rebuild is needed.
+
+### Fixing cards that don't match
+
+Manual fixes go in `scripts/tcgplayer-overrides.json` and are reused on every run:
+
+```json
+{
+  "sets": { "svp": 22872 },
+  "cards": { "sm8-177": "179006" },
+  "ignoreProducts": []
+}
+```
+
+- `sets`: TCGPlayer group id for a set the script can't find by name (it prints candidate groups when this happens).
+- `cards`: pin a card id to a TCGPlayer product id (shown in the "Name mismatch" / "Ambiguous" output).
+- `ignoreProducts`: TCGPlayer product ids to skip.
+
+Existing links are never overwritten unless you add `--force`, which only replaces links that point at a different card.
+
+### Copying card updates to another database
+
+To bring card data (including new sets and TCGPlayer links) into another database without touching its inventory, deals, or price history:
+
+```bash
+# On the laptop with the updated cards
+npm run db:export-cards
+
+# On the other laptop, with the exported file in backups/
+npm run db:merge-cards -- backups/card-data-YYYYMMDD-HHMMSS.sql.gz
+```
+
+The merge backs up the target database first and never deletes cards. Do not use `db:restore` for this — it replaces the whole database.
+
 ## Price Integration
 
 To integrate TCGPlayer prices, fetch from:
