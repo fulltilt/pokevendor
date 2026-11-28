@@ -413,6 +413,9 @@ export const CardSearchPanel: FC<CardSearchPanelProps> = ({
                     title={card.data.set?.name}
                     className="set-symbol"
                     loading="lazy"
+                    onError={(e) => {
+                      e.currentTarget.style.display = "none";
+                    }}
                   />
                 )}
               </div>

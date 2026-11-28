@@ -229,6 +229,7 @@ export const InventoryPage: FC = () => {
     new Date().toISOString().slice(0, 10),
   );
   const [purchaseSource, setPurchaseSource] = useState("");
+  const [locations, setLocations] = useState<string[]>([]);
   const [inventoryNotice, setInventoryNotice] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<EditingItem | null>(null);
   const [editQuantity, setEditQuantity] = useState("1");
@@ -393,6 +394,24 @@ export const InventoryPage: FC = () => {
     setTotalValue(totalValue);
     setTotalCount(total);
   }, [buildInventoryQueryParams]);
+
+  useEffect(() => {
+    if (!showAddModal) return;
+
+    const loadLocations = async () => {
+      try {
+        const response = await axios.get("/api/locations");
+        const loaded = (response.data as Array<{ name: string }>)
+          .map((loc) => loc.name)
+          .sort((a, b) => a.localeCompare(b));
+        setLocations(loaded);
+      } catch (error) {
+        console.error("Failed to fetch locations:", error);
+      }
+    };
+
+    void loadLocations();
+  }, [showAddModal]);
 
   useEffect(() => {
     if (sortBy === "priceChange") {
@@ -1235,12 +1254,17 @@ export const InventoryPage: FC = () => {
 
                   <label className="field-group field-group-wide">
                     <span>Purchased From</span>
-                    <input
-                      type="text"
+                    <select
                       value={purchaseSource}
                       onChange={(e) => setPurchaseSource(e.target.value)}
-                      placeholder="Shop, show, marketplace..."
-                    />
+                    >
+                      <option value="">Select location</option>
+                      {locations.map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc}
+                        </option>
+                      ))}
+                    </select>
                   </label>
 
                   <label className="field-group field-group-wide">

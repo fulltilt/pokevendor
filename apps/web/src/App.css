@@ -468,6 +468,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  min-width: 0;
+}
+
+.search-card-wrapper > .card-thumbnail {
+  flex: 1;
 }
 
 .search-card-wrapper.selected .card-thumbnail {
@@ -477,10 +482,25 @@ body {
 
 .search-card-meta {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  height: 1.25rem;
+  overflow: hidden;
   font-size: 0.75rem;
   color: var(--text-secondary);
+}
+
+.search-card-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-card-meta .set-symbol {
+  flex-shrink: 0;
+  margin: 0;
 }
 
 .search-card-pending {
