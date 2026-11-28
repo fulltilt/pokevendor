@@ -4,6 +4,7 @@ import axios from "axios";
 import { createPortal } from "react-dom";
 import {
   CardSearchPanel,
+  getSetSymbolUrl,
   type SearchCard,
 } from "../components/CardSearchPanel";
 import { Button } from "../components/ui/button";
@@ -15,6 +16,7 @@ interface DealItem {
   quantity: number;
   price: number | string | null;
   itemType: string;
+  condition?: string | null;
   notes?: string | null;
   card?: SearchCard;
 }
@@ -1035,6 +1037,9 @@ export const DealTrackerPage: FC = () => {
             {item.itemType !== "card" && (
               <span className="item-type-badge"> [{item.itemType}]</span>
             )}
+            {item.itemType === "card" && item.condition && (
+              <span className="condition-badge">{item.condition}</span>
+            )}
             {item.card?.tcgPlayerId && (
               <a
                 href={`https://tcgplayer.com/product/${item.card.tcgPlayerId}`}
@@ -1049,6 +1054,14 @@ export const DealTrackerPage: FC = () => {
           </span>
           {(item.card?.data?.number || item.card?.data?.set?.name) && (
             <span className="deal-bucket-meta">
+              {getSetSymbolUrl(item.card.data) && (
+                <img
+                  src={getSetSymbolUrl(item.card.data)}
+                  alt=""
+                  className="set-symbol"
+                  loading="lazy"
+                />
+              )}
               {item.card.data.number && `#${item.card.data.number}`}
               {item.card.data.number && item.card.data.set?.name && " · "}
               {item.card.data.set?.name}

@@ -12,6 +12,11 @@ interface SearchCardData {
   };
   set?: {
     name?: string;
+    symbol?: string;
+    images?: {
+      symbol?: string;
+      logo?: string;
+    };
   };
 }
 
@@ -20,6 +25,19 @@ export interface SearchCard {
   data: SearchCardData;
   tcgPlayerId?: string | null;
 }
+
+// pokemontcg.io data uses set.images.symbol; TCGdex uses set.symbol without a file extension.
+export const getSetSymbolUrl = (
+  data: SearchCardData | undefined,
+): string | undefined => {
+  const pokemonTcgSymbol = data?.set?.images?.symbol;
+  if (pokemonTcgSymbol) return pokemonTcgSymbol;
+  const tcgdexSymbol = data?.set?.symbol;
+  if (!tcgdexSymbol) return undefined;
+  return /\.(png|webp|jpg|jpeg|svg)$/i.test(tcgdexSymbol)
+    ? tcgdexSymbol
+    : `${tcgdexSymbol}.png`;
+};
 
 type PriceValue = number | string | null;
 
@@ -264,6 +282,14 @@ export const CardSearchPanel: FC<CardSearchPanelProps> = ({
                       #{selectedCard.data.number}
                     </span>
                   )}
+                  {getSetSymbolUrl(selectedCard.data) && (
+                    <img
+                      src={getSetSymbolUrl(selectedCard.data)}
+                      alt={selectedCard.data.set?.name ?? "Set symbol"}
+                      title={selectedCard.data.set?.name}
+                      className="set-symbol"
+                    />
+                  )}
                 </div>
                 {priceData?.tcgUrl && (
                   <a
@@ -380,6 +406,15 @@ export const CardSearchPanel: FC<CardSearchPanelProps> = ({
                 <span>
                   {card.data?.number ? `#${card.data.number}` : card.id}
                 </span>
+                {getSetSymbolUrl(card.data) && (
+                  <img
+                    src={getSetSymbolUrl(card.data)}
+                    alt={card.data.set?.name ?? "Set symbol"}
+                    title={card.data.set?.name}
+                    className="set-symbol"
+                    loading="lazy"
+                  />
+                )}
               </div>
             </div>
           ))}
