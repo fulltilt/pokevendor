@@ -362,6 +362,7 @@ export const DealTrackerPage: FC = () => {
     card: SearchCard,
     price?: number,
     condition?: string,
+    quantity = 1,
   ) => {
     if (!currentDeal) {
       return;
@@ -374,7 +375,7 @@ export const DealTrackerPage: FC = () => {
       await axios.post(`/api/deals/${currentDeal.id}/items`, {
         cardId: card.id,
         direction: "incoming",
-        quantity: Number.parseInt(itemQuantity) || 1,
+        quantity,
         price: effectivePrice,
         itemType: "card",
         condition: condition || null,
@@ -397,23 +398,18 @@ export const DealTrackerPage: FC = () => {
       return;
     }
 
-    if ((Number.parseInt(itemQuantity) || 1) > availableQuantity) {
-      setDealNotice(
-        `Only ${availableQuantity} available in inventory for ${cardLabel}.`,
-      );
+    if (availableQuantity < 1) {
+      setDealNotice(`No ${cardLabel} available in inventory.`);
       return;
     }
 
-    const parsedItemPrice = Number.parseFloat(itemPrice) || 0;
-    const effectivePrice =
-      parsedItemPrice > 0 ? parsedItemPrice : suggestedPrice;
     setDealNotice(null);
     try {
       await axios.post(`/api/deals/${currentDeal.id}/items`, {
         cardId,
         direction: "outgoing",
-        quantity: Number.parseInt(itemQuantity) || 1,
-        price: effectivePrice,
+        quantity: 1,
+        price: suggestedPrice,
         itemType: "card",
       });
       await fetchDealDetails(currentDeal.id);
@@ -872,7 +868,13 @@ export const DealTrackerPage: FC = () => {
   };
 
   const addScanCandidateToIncoming = async (card: SearchCard) => {
-    await addCardToDeal(card);
+    const scanPrice = Number.parseFloat(itemPrice);
+    await addCardToDeal(
+      card,
+      scanPrice > 0 ? scanPrice : undefined,
+      undefined,
+      Number.parseInt(itemQuantity) || 1,
+    );
     setDealNotice(`Added ${card.data?.name || card.id} from scan match.`);
   };
 
@@ -1271,30 +1273,6 @@ export const DealTrackerPage: FC = () => {
                 📍 {currentDeal.location || "Unspecified Location"}
               </span>
             </div>
-            <div className="context-panel">
-              <div className="context-form-grid">
-                <label className="field-group">
-                  <span>Quantity</span>
-                  <input
-                    type="number"
-                    min="1"
-                    value={itemQuantity}
-                    onChange={(e) => setItemQuantity(e.target.value)}
-                  />
-                </label>
-
-                <label className="field-group">
-                  <span>Price</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={itemPrice}
-                    onChange={(e) => setItemPrice(e.target.value)}
-                  />
-                </label>
-              </div>
-            </div>
 
             <div className="deal-input-columns">
               <div className="deal-input-column deal-input-column--incoming">
@@ -1553,10 +1531,7 @@ export const DealTrackerPage: FC = () => {
                             <button
                               type="button"
                               className="btn-secondary"
-                              disabled={
-                                (Number.parseInt(itemQuantity) || 1) >
-                                candidate.availableQuantity
-                              }
+                              disabled={candidate.availableQuantity < 1}
                               onClick={() =>
                                 void addOutgoingFromInventory(
                                   candidate.cardId,
@@ -1978,6 +1953,29 @@ export const DealTrackerPage: FC = () => {
                     Mobile-first capture flow. Recognition and auto-add are
                     placeholders for now.
                   </p>
+                </div>
+
+                <div className="context-form-grid">
+                  <label className="field-group">
+                    <span>Quantity</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={itemQuantity}
+                      onChange={(e) => setItemQuantity(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="field-group">
+                    <span>Price</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={itemPrice}
+                      onChange={(e) => setItemPrice(e.target.value)}
+                    />
+                  </label>
                 </div>
 
                 <div className="mobile-scan-actions">
