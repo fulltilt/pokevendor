@@ -48,6 +48,7 @@ interface InventoryItem {
   priceCurrentAsk?: number | string | null;
   card?: SearchCard;
   notes?: string | null;
+  createdAt?: string;
 }
 
 const toFiniteNumber = (value: unknown, fallback = 0): number => {
@@ -266,6 +267,7 @@ export const InventoryPage: FC = () => {
     | "priceCurrentAsk"
     | "totalValue"
     | "priceChange"
+    | "createdAt"
     | null;
   const [sortBy, setSortBy] = useState<InventorySortBy>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -866,6 +868,12 @@ export const InventoryPage: FC = () => {
                 >
                   Change{sortArrow("priceChange")}
                 </th>
+                <th
+                  className="sortable-th"
+                  onClick={() => handleSort("createdAt")}
+                >
+                  Added{sortArrow("createdAt")}
+                </th>
                 <th></th>
               </tr>
             </thead>
@@ -936,6 +944,11 @@ export const InventoryPage: FC = () => {
                       </td>
                       <td className={changeClass}>
                         {change ? formatPriceChange(change) : "--"}
+                      </td>
+                      <td>
+                        {item.createdAt
+                          ? new Date(item.createdAt).toLocaleDateString()
+                          : "--"}
                       </td>
                       <td>
                         <button

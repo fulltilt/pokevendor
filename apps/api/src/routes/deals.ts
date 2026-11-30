@@ -258,7 +258,8 @@ const finalizeDealWithInventorySync = async (
         const manualCardId = item.cardId
           ? null
           : await ensureManualCardForDealItem(tx, item);
-        const priceChanged = Math.abs(discountedPrice - originalPrice) >= 0.0001;
+        const priceChanged =
+          Math.abs(discountedPrice - originalPrice) >= 0.0001;
 
         if (!priceChanged && !manualCardId) {
           return { ...item, marketPrice: originalPrice };

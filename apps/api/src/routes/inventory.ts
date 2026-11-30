@@ -391,6 +391,8 @@ router.get("/", async (req: Request, res: Response) => {
       orderClause = `"priceCurrentAsk" ${sortDirRaw === "asc" ? "ASC" : "DESC"} NULLS LAST`;
     } else if (sortBy === "totalValue") {
       orderClause = `(COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity) ${sortDirRaw === "asc" ? "ASC" : "DESC"}`;
+    } else if (sortBy === "createdAt") {
+      orderClause = `"createdAt" ${sortDirRaw === "asc" ? "ASC" : "DESC"}`;
     }
 
     // Get items with pagination

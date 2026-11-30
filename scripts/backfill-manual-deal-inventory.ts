@@ -71,7 +71,9 @@ const main = async () => {
       const pct = item.deal.finalizedTradePercentage;
       // DealItem.price was discounted at finalize; undo it to recover market price.
       const marketPrice =
-        pct && pct > 0 ? Number((item.price / (pct / 100)).toFixed(2)) : item.price;
+        pct && pct > 0
+          ? Number((item.price / (pct / 100)).toFixed(2))
+          : item.price;
 
       await tx.card.upsert({
         where: { id: cardId },
