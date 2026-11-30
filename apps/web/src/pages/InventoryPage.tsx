@@ -15,6 +15,12 @@ type CardCondition = "NM" | "LP" | "MP" | "HP";
 
 const CONDITION_OPTIONS: CardCondition[] = ["NM", "LP", "MP", "HP"];
 
+const APP_TIME_ZONE = "America/Los_Angeles";
+
+// en-CA formats as YYYY-MM-DD, matching <input type="date">.
+const todayInAppTimeZone = (): string =>
+  new Date().toLocaleDateString("en-CA", { timeZone: APP_TIME_ZONE });
+
 const normalizeCardCondition = (
   value: string | null | undefined,
 ): CardCondition => {
@@ -48,7 +54,7 @@ interface InventoryItem {
   priceCurrentAsk?: number | string | null;
   card?: SearchCard;
   notes?: string | null;
-  createdAt?: string;
+  purchasedAt?: string;
 }
 
 const toFiniteNumber = (value: unknown, fallback = 0): number => {
@@ -226,9 +232,7 @@ export const InventoryPage: FC = () => {
   const [addCondition, setAddCondition] = useState<CardCondition>("NM");
   const [purchasePrice, setPurchasePrice] = useState("");
   const [currentAsk, setCurrentAsk] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [purchaseDate, setPurchaseDate] = useState(todayInAppTimeZone);
   const [purchaseSource, setPurchaseSource] = useState("");
   const [locations, setLocations] = useState<string[]>([]);
   const [inventoryNotice, setInventoryNotice] = useState<string | null>(null);
@@ -267,7 +271,7 @@ export const InventoryPage: FC = () => {
     | "priceCurrentAsk"
     | "totalValue"
     | "priceChange"
-    | "createdAt"
+    | "purchasedAt"
     | null;
   const [sortBy, setSortBy] = useState<InventorySortBy>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -870,9 +874,9 @@ export const InventoryPage: FC = () => {
                 </th>
                 <th
                   className="sortable-th"
-                  onClick={() => handleSort("createdAt")}
+                  onClick={() => handleSort("purchasedAt")}
                 >
-                  Added{sortArrow("createdAt")}
+                  Purchase Date{sortArrow("purchasedAt")}
                 </th>
                 <th></th>
               </tr>
@@ -946,8 +950,11 @@ export const InventoryPage: FC = () => {
                         {change ? formatPriceChange(change) : "--"}
                       </td>
                       <td>
-                        {item.createdAt
-                          ? new Date(item.createdAt).toLocaleDateString()
+                        {item.purchasedAt
+                          ? new Date(item.purchasedAt).toLocaleDateString(
+                              undefined,
+                              { timeZone: APP_TIME_ZONE },
+                            )
                           : "--"}
                       </td>
                       <td>

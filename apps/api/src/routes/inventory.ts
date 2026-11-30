@@ -43,6 +43,14 @@ const maybeRecordPriceSnapshot = async (params: {
 
 const csvField = (value: string): string => `"${value.replace(/"/g, '""')}"`;
 
+// Date-only inputs are stored at noon UTC so they fall on the same calendar day in Pacific time.
+const parsePurchaseDate = (value: unknown): Date => {
+  const raw = String(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? new Date(`${raw}T12:00:00.000Z`)
+    : new Date(raw);
+};
+
 type ExportOptionsResult =
   | {
       ok: true;
@@ -298,7 +306,7 @@ router.post("/", async (req: Request, res: Response) => {
       condition,
       storageType,
       pricePurchasedAt,
-      purchasedAt: new Date(purchasedAt),
+      purchasedAt: parsePurchaseDate(purchasedAt),
       purchasedFrom,
       priceCurrentAsk,
       notes,
@@ -315,7 +323,7 @@ router.post("/", async (req: Request, res: Response) => {
             quantity,
             storageType,
             pricePurchasedAt,
-            purchasedAt: new Date(purchasedAt),
+            purchasedAt: parsePurchaseDate(purchasedAt),
             purchasedFrom,
             priceCurrentAsk,
             notes,
@@ -391,8 +399,8 @@ router.get("/", async (req: Request, res: Response) => {
       orderClause = `"priceCurrentAsk" ${sortDirRaw === "asc" ? "ASC" : "DESC"} NULLS LAST`;
     } else if (sortBy === "totalValue") {
       orderClause = `(COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity) ${sortDirRaw === "asc" ? "ASC" : "DESC"}`;
-    } else if (sortBy === "createdAt") {
-      orderClause = `"createdAt" ${sortDirRaw === "asc" ? "ASC" : "DESC"}`;
+    } else if (sortBy === "purchasedAt") {
+      orderClause = `"purchasedAt" ${sortDirRaw === "asc" ? "ASC" : "DESC"}, "createdAt" DESC`;
     }
 
     // Get items with pagination
