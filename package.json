@@ -17,6 +17,7 @@
     "import:set": "node --import tsx scripts/import-tcgdex-cards.ts",
     "sync:tcgplayer-ids": "node --import tsx scripts/sync-tcgplayer-ids.ts",
     "sync:tcgplayer-products": "node --import tsx scripts/sync-tcgplayer-products.ts",
+    "backfill:manual-deal-inventory": "node --import tsx scripts/backfill-manual-deal-inventory.ts",
     "db:backup": "./scripts/backup-db.sh",
     "db:restore": "./scripts/restore-db.sh",
     "db:export-cards": "./scripts/export-card-data.sh",

@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -336,48 +336,51 @@ router.get("/", async (req: Request, res: Response) => {
   try {
     const { storageType } = req.query;
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-    const limit = Math.min(Math.max(Number(req.query.limit ?? 50), 1), 2000);
-    const offset = Math.max(Number(req.query.offset ?? 0), 0);
+    const limitRaw = Number.parseInt(String(req.query.limit ?? 50), 10);
+    const offsetRaw = Number.parseInt(String(req.query.offset ?? 0), 10);
+    const limit = Math.min(
+      Math.max(Number.isFinite(limitRaw) ? limitRaw : 50, 1),
+      2000,
+    );
+    const offset = Math.max(Number.isFinite(offsetRaw) ? offsetRaw : 0, 0);
 
     const sortBy =
       typeof req.query.sortBy === "string" ? req.query.sortBy : null;
     const sortDirRaw = req.query.sortDir === "asc" ? "asc" : "desc";
 
     // Build WHERE clause for filtering
-    const whereConditions: string[] = [];
+    const whereConditions: Prisma.Sql[] = [];
     if (storageType && typeof storageType === "string") {
-      whereConditions.push(`"storageType" = '${storageType}'`);
+      whereConditions.push(Prisma.sql`"storageType" = ${storageType}`);
     }
 
     if (q) {
-      const qEscaped = q.replace(/'/g, "''");
+      const pattern = `%${q}%`;
       // Search in: cardId, notes, and card name/number (via JSON data)
       whereConditions.push(
-        `(LOWER("cardId") LIKE LOWER('%${qEscaped}%') OR LOWER(COALESCE("notes", '')) LIKE LOWER('%${qEscaped}%') OR EXISTS (SELECT 1 FROM "Card" WHERE "Card"."id" = "InventoryItem"."cardId" AND ("Card"."data"->>'name' ILIKE '%${qEscaped}%' OR "Card"."data"->>'number' ILIKE '%${qEscaped}%')))`,
+        Prisma.sql`("cardId" ILIKE ${pattern} OR COALESCE("notes", '') ILIKE ${pattern} OR EXISTS (SELECT 1 FROM "Card" WHERE "Card"."id" = "InventoryItem"."cardId" AND ("Card"."data"->>'name' ILIKE ${pattern} OR "Card"."data"->>'number' ILIKE ${pattern})))`,
       );
     }
 
     const whereClause =
       whereConditions.length > 0
-        ? `WHERE ${whereConditions.join(" AND ")}`
-        : "";
+        ? Prisma.sql`WHERE ${Prisma.join(whereConditions, " AND ")}`
+        : Prisma.empty;
 
     // Get total count
-    const countResult = await prisma.$queryRawUnsafe<[{ count: bigint }]>(
-      `SELECT COUNT(*) as count FROM "InventoryItem" ${whereClause}`,
-    );
+    const countResult = await prisma.$queryRaw<[{ count: bigint }]>`
+      SELECT COUNT(*) as count FROM "InventoryItem" ${whereClause}
+    `;
     const total = Number(countResult[0]?.count ?? 0);
 
     // Get total value
-    const valueResult = await prisma.$queryRawUnsafe<[{ total: number }]>(
-      `
+    const valueResult = await prisma.$queryRaw<[{ total: number }]>`
       SELECT COALESCE(SUM(
         COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity
       ), 0)::float AS total
       FROM "InventoryItem"
       ${whereClause}
-    `,
-    );
+    `;
     const totalValue = Number(valueResult[0]?.total ?? 0);
 
     // Determine sort order
@@ -391,14 +394,13 @@ router.get("/", async (req: Request, res: Response) => {
     }
 
     // Get items with pagination
-    const itemIds = await prisma.$queryRawUnsafe<{ id: string }[]>(
-      `
+    // orderClause is built only from whitelisted fragments above.
+    const itemIds = await prisma.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "InventoryItem"
       ${whereClause}
-      ORDER BY ${orderClause}
+      ORDER BY ${Prisma.raw(orderClause)}
       LIMIT ${limit} OFFSET ${offset}
-    `,
-    );
+    `;
 
     const items = await prisma.inventoryItem.findMany({
       where: { id: { in: itemIds.map((r) => r.id) } },

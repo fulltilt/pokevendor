@@ -319,28 +319,37 @@ export const DealTrackerPage: FC = () => {
   }, []);
 
   useEffect(() => {
-    const loadInventoryPool = async () => {
-      if (!currentDeal) {
-        setInventoryPool([]);
-        return;
-      }
+    if (!currentDeal) {
+      setInventoryPool([]);
+      return;
+    }
 
+    let cancelled = false;
+    const q = outgoingSearch.trim();
+    const loadInventoryPool = async () => {
       setLoadingOutgoingInventory(true);
       try {
+        // Search server-side so items beyond the newest 500 rows are reachable.
         const response = await axios.get("/api/inventory", {
-          params: { limit: 500, offset: 0 },
+          params: { limit: 500, offset: 0, ...(q ? { q } : {}) },
         });
-        setInventoryPool(response.data.items ?? []);
+        if (!cancelled) setInventoryPool(response.data.items ?? []);
       } catch (error) {
         console.error("Failed to fetch inventory pool:", error);
-        setDealNotice("Failed to load inventory options for outgoing items.");
+        if (!cancelled) {
+          setDealNotice("Failed to load inventory options for outgoing items.");
+        }
       } finally {
-        setLoadingOutgoingInventory(false);
+        if (!cancelled) setLoadingOutgoingInventory(false);
       }
     };
 
-    void loadInventoryPool();
-  }, [currentDeal]);
+    const timer = setTimeout(() => void loadInventoryPool(), q ? 250 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [currentDeal, outgoingSearch]);
 
   const createNewDeal = async () => {
     try {

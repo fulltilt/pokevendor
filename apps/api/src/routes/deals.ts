@@ -20,6 +20,32 @@ const normalizeFinalizedPercentage = (value: unknown): number => {
   return Math.min(Math.max(parsed, 0), 100);
 };
 
+// InventoryItem.cardId is required, so manual deal items get a placeholder Card like manual inventory adds.
+const ensureManualCardForDealItem = async (
+  tx: Prisma.TransactionClient,
+  item: { id: string; itemType: string; notes: string | null },
+): Promise<string> => {
+  const itemType = item.itemType || "card";
+  const cardId = `manual-${itemType}-${item.id}`;
+  await tx.card.upsert({
+    where: { id: cardId },
+    update: {},
+    create: {
+      id: cardId,
+      tcgPlayerId: null,
+      data: {
+        name: item.notes?.trim() || "Manual Entry",
+        number: null,
+        images: {},
+        set: { name: "Manual Entry", releaseDate: null },
+        manual: true,
+        itemType,
+      },
+    },
+  });
+  return cardId;
+};
+
 const syncIncomingItemsToInventory = async (
   tx: Prisma.TransactionClient,
   incomingItems: Array<{
@@ -29,6 +55,7 @@ const syncIncomingItemsToInventory = async (
     marketPrice: number;
     itemType: string;
     condition?: string | null;
+    notes?: string | null;
   }>,
   location: string | null,
   storageType = "not_in_case",
@@ -49,6 +76,7 @@ const syncIncomingItemsToInventory = async (
         purchasedAt: new Date(),
         purchasedFrom: location || "Deal",
         priceCurrentAsk: item.marketPrice,
+        notes: item.notes ?? null,
       },
     });
   }
@@ -227,14 +255,21 @@ const finalizeDealWithInventorySync = async (
         const discountedPrice = Number(
           (originalPrice * (incomingPercentage / 100)).toFixed(2),
         );
+        const manualCardId = item.cardId
+          ? null
+          : await ensureManualCardForDealItem(tx, item);
+        const priceChanged = Math.abs(discountedPrice - originalPrice) >= 0.0001;
 
-        if (Math.abs(discountedPrice - originalPrice) < 0.0001) {
+        if (!priceChanged && !manualCardId) {
           return { ...item, marketPrice: originalPrice };
         }
 
         const updated = await tx.dealItem.update({
           where: { id: item.id },
-          data: { price: discountedPrice },
+          data: {
+            ...(priceChanged ? { price: discountedPrice } : {}),
+            ...(manualCardId ? { cardId: manualCardId } : {}),
+          },
         });
         return { ...updated, marketPrice: originalPrice };
       }),
