@@ -167,4 +167,84 @@ describe("POST /api/deals/:dealId/finalize", () => {
     );
     expect(response.body.incoming[0].price).toBe(66.58);
   });
+
+  it("applies sell percentage to outgoing items so the total hits the target exactly", async () => {
+    const outgoing = [
+      { id: "out-1", cardId: "card-a", price: 70, quantity: 1 },
+      { id: "out-2", cardId: "card-b", price: 70, quantity: 1 },
+      { id: "out-3", cardId: "card-c", price: 70, quantity: 1 },
+    ].map((item) => ({
+      ...item,
+      dealId: "deal-3",
+      direction: "outgoing",
+      itemType: "card",
+      notes: null,
+      card: null,
+    }));
+
+    mockTx.deal.findUnique.mockResolvedValue({
+      id: "deal-3",
+      location: "Card Show",
+      status: "pending",
+      items: outgoing,
+    });
+    mockTx.inventoryItem.findMany.mockImplementation(
+      async ({ where }: { where: { cardId: string } }) => [
+        { id: `inv-${where.cardId}`, cardId: where.cardId, quantity: 1 },
+      ],
+    );
+    mockTx.deal.update.mockResolvedValue({
+      id: "deal-3",
+      status: "finalized",
+      items: outgoing,
+    });
+
+    const app = await buildApp();
+    // 190 / 210 = 90.4762%
+    const response = await request(app)
+      .post("/api/deals/deal-3/finalize")
+      .send({ outgoingTradePercentage: 80, sellPercentage: 90.4762 });
+
+    expect(response.status).toBe(200);
+    const prices = mockTx.dealItem.update.mock.calls.map(
+      ([arg]: [{ data: { price: number } }]) => arg.data.price,
+    );
+    expect(prices).toHaveLength(3);
+    expect(Number(prices.reduce((a, b) => a + b, 0).toFixed(2))).toBe(190);
+  });
+
+  it("leaves outgoing prices untouched when sellPercentage is omitted", async () => {
+    mockTx.deal.findUnique.mockResolvedValue({
+      id: "deal-4",
+      location: "Card Show",
+      status: "pending",
+      items: [
+        {
+          id: "out-1",
+          dealId: "deal-4",
+          cardId: "card-a",
+          direction: "outgoing",
+          quantity: 1,
+          price: 50,
+          itemType: "card",
+          notes: null,
+          card: null,
+        },
+      ],
+    });
+    mockTx.inventoryItem.findMany.mockResolvedValue([
+      { id: "inv-a", cardId: "card-a", quantity: 1 },
+    ]);
+    mockTx.deal.update.mockResolvedValue({
+      id: "deal-4",
+      status: "finalized",
+      items: [],
+    });
+
+    const app = await buildApp();
+    const response = await request(app).post("/api/deals/deal-4/finalize");
+
+    expect(response.status).toBe(200);
+    expect(mockTx.dealItem.update).not.toHaveBeenCalled();
+  });
 });

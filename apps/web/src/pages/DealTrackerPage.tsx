@@ -141,6 +141,8 @@ export const DealTrackerPage: FC = () => {
   const [targetNetCash, setTargetNetCash] = useState("0");
   const [isApplyingCash, setIsApplyingCash] = useState(false);
   const [outgoingTradePercentage, setOutgoingTradePercentage] = useState(80);
+  const [sellPercentage, setSellPercentage] = useState(100);
+  const [sellTotalInput, setSellTotalInput] = useState("");
   const isApplyingOutgoingPercentage = false;
   const [isFinalizingDeal, setIsFinalizingDeal] = useState(false);
   const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
@@ -268,6 +270,8 @@ export const DealTrackerPage: FC = () => {
     setOutgoingTotal(response.data.outgoingTotal);
     if (options?.resetOutgoingPercentageState) {
       setOutgoingTradePercentage(80);
+      setSellPercentage(100);
+      setSellTotalInput("");
     }
   };
 
@@ -601,11 +605,14 @@ export const DealTrackerPage: FC = () => {
     try {
       await axios.post(`/api/deals/${currentDeal.id}/finalize`, {
         outgoingTradePercentage,
+        sellPercentage,
       });
       setCurrentDeal(null);
       setIncomingTotal(0);
       setOutgoingTotal(0);
       setOutgoingTradePercentage(80);
+      setSellPercentage(100);
+      setSellTotalInput("");
       void loadDraftDeals();
       setDealNotice("Deal finalized.");
     } catch (error) {
@@ -638,15 +645,43 @@ export const DealTrackerPage: FC = () => {
       return;
     }
 
-    const currentIncomingTotal = (currentDeal.incoming ?? []).reduce(
-      (sum, item) => sum + toFiniteNumber(item.price) * item.quantity,
-      0,
+    const incomingItems = currentDeal.incoming ?? [];
+    const incomingCashTotal = incomingItems
+      .filter((item) => item.itemType === "cash")
+      .reduce(
+        (sum, item) => sum + toFiniteNumber(item.price) * item.quantity,
+        0,
+      );
+    const incomingNonCashTotal = incomingItems
+      .filter((item) => item.itemType !== "cash")
+      .reduce(
+        (sum, item) => sum + toFiniteNumber(item.price) * item.quantity,
+        0,
+      );
+    // Match the displayed net: non-cash incoming is discounted by the buy % at finalize.
+    const projectedIncomingNonCash = Number(
+      (incomingNonCashTotal * (outgoingTradePercentage / 100)).toFixed(2),
     );
-    const currentOutgoingTotal = (currentDeal.outgoing ?? []).reduce(
-      (sum, item) => sum + toFiniteNumber(item.price) * item.quantity,
-      0,
+    const outgoingItems = currentDeal.outgoing ?? [];
+    const outgoingCashTotal = outgoingItems
+      .filter((item) => item.itemType === "cash")
+      .reduce(
+        (sum, item) => sum + toFiniteNumber(item.price) * item.quantity,
+        0,
+      );
+    const outgoingNonCashTotal = outgoingItems
+      .filter((item) => item.itemType !== "cash")
+      .reduce(
+        (sum, item) => sum + toFiniteNumber(item.price) * item.quantity,
+        0,
+      );
+    const projectedOutgoingNonCash = Number(
+      (outgoingNonCashTotal * (sellPercentage / 100)).toFixed(2),
     );
-    const currentNetCash = currentOutgoingTotal - currentIncomingTotal;
+    const currentNetCash =
+      projectedOutgoingNonCash +
+      outgoingCashTotal -
+      (projectedIncomingNonCash + incomingCashTotal);
     const neededDelta = parsedTarget - currentNetCash;
 
     if (Math.abs(neededDelta) < 0.005) {
@@ -909,17 +944,34 @@ export const DealTrackerPage: FC = () => {
   const projectedIncomingTotal = Number(
     (baseIncomingTotal * (outgoingTradePercentage / 100)).toFixed(2),
   );
-  const projectedBaseNetCash = baseOutgoingTotal - projectedIncomingTotal;
+  const projectedOutgoingBase = Number(
+    (baseOutgoingTotal * (sellPercentage / 100)).toFixed(2),
+  );
+  const projectedOutgoingTotal = projectedOutgoingBase + cashOutgoingTotal;
+  const projectedBaseNetCash = projectedOutgoingBase - projectedIncomingTotal;
   const projectedNetCash =
-    outgoingTotal - (projectedIncomingTotal + cashIncomingTotal);
-  const activeBaseNetCash =
-    outgoingTradePercentage !== 100 && baseIncomingTotal > 0
-      ? projectedBaseNetCash
-      : baseNetCash;
-  const activeNetCash =
-    outgoingTradePercentage !== 100 && baseIncomingTotal > 0
-      ? projectedNetCash
-      : netCash;
+    projectedOutgoingTotal - (projectedIncomingTotal + cashIncomingTotal);
+  const isSellPctActive = sellPercentage !== 100 && baseOutgoingTotal > 0;
+  const hasPctAdjustment =
+    (outgoingTradePercentage !== 100 && baseIncomingTotal > 0) ||
+    isSellPctActive;
+  const activeBaseNetCash = hasPctAdjustment
+    ? projectedBaseNetCash
+    : baseNetCash;
+  const activeNetCash = hasPctAdjustment ? projectedNetCash : netCash;
+
+  const applySellTotal = () => {
+    const target = Number.parseFloat(sellTotalInput);
+    if (!Number.isFinite(target) || target < 0 || baseOutgoingTotal <= 0) {
+      setDealNotice("Enter a valid sell total for the outgoing items.");
+      return;
+    }
+    const pct = Number(((target / baseOutgoingTotal) * 100).toFixed(6));
+    setSellPercentage(Math.min(200, pct));
+    setDealNotice(
+      `Selling outgoing items at ${pct.toFixed(2)}% ($${target.toFixed(2)}). Prices are applied at finalize.`,
+    );
+  };
 
   useEffect(() => {
     if (!currentDeal) {
@@ -1760,25 +1812,37 @@ export const DealTrackerPage: FC = () => {
                   <strong>${incomingTotal.toFixed(2)}</strong>
                 </div>
                 <div className="total-item">
-                  <span>Outgoing</span>
-                  <strong>${outgoingTotal.toFixed(2)}</strong>
+                  <span>
+                    Outgoing
+                    {isSellPctActive && (
+                      <span className="net-cash-before-pct">
+                        {" "}
+                        (before {Number(sellPercentage.toFixed(2))}%: $
+                        {outgoingTotal.toFixed(2)})
+                      </span>
+                    )}
+                  </span>
+                  <strong>
+                    $
+                    {(isSellPctActive
+                      ? projectedOutgoingTotal
+                      : outgoingTotal
+                    ).toFixed(2)}
+                  </strong>
                 </div>
                 <div className={`total-item net-cash ${netCashClass}`}>
                   <span>
                     Net Cash
-                    {outgoingTradePercentage !== 100 &&
-                      baseIncomingTotal > 0 && (
-                        <span className="net-cash-before-pct">
-                          {" "}
-                          (before {outgoingTradePercentage}%:{" "}
-                          {netCash >= 0 ? "+" : ""}${netCash.toFixed(2)})
-                        </span>
-                      )}
+                    {hasPctAdjustment && (
+                      <span className="net-cash-before-pct">
+                        {" "}
+                        (before %: {netCash >= 0 ? "+" : ""}$
+                        {netCash.toFixed(2)})
+                      </span>
+                    )}
                   </span>
                   <strong>
-                    {outgoingTradePercentage !== 100 && baseIncomingTotal > 0
-                      ? `${activeNetCash >= 0 ? "+" : ""}$${activeNetCash.toFixed(2)}`
-                      : `${netCash >= 0 ? "+" : ""}$${netCash.toFixed(2)}`}
+                    {activeNetCash >= 0 ? "+" : ""}${activeNetCash.toFixed(2)}
                   </strong>
                 </div>
               </div>
@@ -1787,14 +1851,12 @@ export const DealTrackerPage: FC = () => {
                 <div className="cash-adjustment-meta">
                   <span>
                     Base Net (No Cash): ${activeBaseNetCash.toFixed(2)}
-                    {outgoingTradePercentage !== 100 &&
-                      baseIncomingTotal > 0 && (
-                        <span className="net-cash-before-pct">
-                          {" "}
-                          (before {outgoingTradePercentage}%: $
-                          {baseNetCash.toFixed(2)})
-                        </span>
-                      )}
+                    {hasPctAdjustment && (
+                      <span className="net-cash-before-pct">
+                        {" "}
+                        (before %: ${baseNetCash.toFixed(2)})
+                      </span>
+                    )}
                   </span>
                   <span>
                     Cash Adjustment: {cashAdjustment >= 0 ? "+" : ""}$
@@ -1922,6 +1984,76 @@ export const DealTrackerPage: FC = () => {
                       </div>
                     </div>
                   )}
+                  {col === "outgoing" && (
+                    <div className="trade-percentage-section">
+                      <div className="trade-percentage-label">
+                        Selling at % of market price
+                      </div>
+                      <div className="trade-percentage-presets">
+                        {[85, 90, 95, 100].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            className={`percentage-preset${sellPercentage === pct ? " active" : ""}`}
+                            onClick={() => {
+                              setSellPercentage(pct);
+                              setSellTotalInput("");
+                            }}
+                          >
+                            {pct}%
+                          </button>
+                        ))}
+                      </div>
+                      <div className="trade-percentage-custom">
+                        <input
+                          type="number"
+                          min="1"
+                          max="200"
+                          step="0.01"
+                          value={Number(sellPercentage.toFixed(2))}
+                          onChange={(e) => {
+                            const next = Math.max(
+                              1,
+                              Math.min(200, Number(e.target.value) || 100),
+                            );
+                            setSellPercentage(next);
+                            setSellTotalInput("");
+                          }}
+                          className="percentage-input"
+                          aria-label="Selling percentage"
+                        />
+                        <span className="percentage-symbol">%</span>
+                      </div>
+                      <div className="trade-percentage-custom">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder={baseOutgoingTotal.toFixed(2)}
+                          value={sellTotalInput}
+                          onChange={(e) => setSellTotalInput(e.target.value)}
+                          className="percentage-input"
+                          aria-label="Sell outgoing items for total"
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={applySellTotal}
+                          disabled={baseOutgoingTotal <= 0}
+                        >
+                          Sell for $
+                        </button>
+                      </div>
+                      <div className="incoming-trade-credit-total">
+                        <span className="incoming-trade-credit-label">
+                          Total Sale Price
+                        </span>
+                        <strong className="incoming-trade-credit-value">
+                          ${projectedOutgoingBase.toFixed(2)}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
                   {currentDeal[col].length === 0 && (
                     <div className="empty-deal-items">No items yet.</div>
                   )}
@@ -1934,7 +2066,7 @@ export const DealTrackerPage: FC = () => {
                         false,
                         col === "incoming"
                           ? outgoingTradePercentage
-                          : undefined,
+                          : sellPercentage,
                       ),
                     )}
 

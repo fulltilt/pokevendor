@@ -223,6 +223,10 @@ export const InventoryPage: FC = () => {
     "in_case" | "not_in_case" | "all"
   >("all");
   const [totalValue, setTotalValue] = useState(0);
+  const [valueByStorage, setValueByStorage] = useState({
+    in_case: 0,
+    not_in_case: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [addQuantity, setAddQuantity] = useState("1");
   const [addStorageType, setAddStorageType] = useState<
@@ -367,6 +371,9 @@ export const InventoryPage: FC = () => {
       const response = await axios.get("/api/inventory", { params });
       setItems(response.data.items);
       setTotalValue(response.data.totalValue);
+      setValueByStorage(
+        response.data.valueByStorage ?? { in_case: 0, not_in_case: 0 },
+      );
       setTotalCount(response.data.total ?? 0);
     },
     [buildInventoryQueryParams],
@@ -377,6 +384,7 @@ export const InventoryPage: FC = () => {
     let offset = 0;
     let total = 0;
     let totalValue = 0;
+    let breakdown = { in_case: 0, not_in_case: 0 };
     const allItems: InventoryItem[] = [];
 
     while (true) {
@@ -387,6 +395,7 @@ export const InventoryPage: FC = () => {
 
       total = response.data.total ?? total;
       totalValue = response.data.totalValue;
+      breakdown = response.data.valueByStorage ?? breakdown;
       allItems.push(...pageItems);
 
       if (allItems.length >= total || pageItems.length < chunkSize) {
@@ -398,6 +407,7 @@ export const InventoryPage: FC = () => {
 
     setItems(allItems);
     setTotalValue(totalValue);
+    setValueByStorage(breakdown);
     setTotalCount(total);
   }, [buildInventoryQueryParams]);
 
@@ -651,6 +661,9 @@ export const InventoryPage: FC = () => {
       const response = await axios.get("/api/inventory", { params });
       setItems(response.data.items);
       setTotalValue(response.data.totalValue);
+      setValueByStorage(
+        response.data.valueByStorage ?? { in_case: 0, not_in_case: 0 },
+      );
       setInventoryNotice(`Added ${card.data?.name || card.id} to inventory.`);
       // Reset form defaults
       setAddQuantity("1");
@@ -717,6 +730,9 @@ export const InventoryPage: FC = () => {
       const response = await axios.get("/api/inventory", { params });
       setItems(response.data.items);
       setTotalValue(response.data.totalValue);
+      setValueByStorage(
+        response.data.valueByStorage ?? { in_case: 0, not_in_case: 0 },
+      );
       setInventoryNotice(`Added ${manualItemName} to inventory.`);
       // Reset form and close modal
       closeAddModal();
@@ -828,6 +844,19 @@ export const InventoryPage: FC = () => {
               {" "}
               &mdash; {totalCount} item{totalCount === 1 ? "" : "s"}
             </span>
+          )}
+          {filterStorageType === "all" && (
+            <div className="inventory-value-breakdown">
+              In Case:{" "}
+              <strong>
+                ${toFiniteNumber(valueByStorage.in_case).toFixed(2)}
+              </strong>
+              <span aria-hidden="true"> · </span>
+              Not In Case:{" "}
+              <strong>
+                ${toFiniteNumber(valueByStorage.not_in_case).toFixed(2)}
+              </strong>
+            </div>
           )}
         </div>
       </div>

@@ -870,6 +870,15 @@ body {
   font-size: 0.9rem;
 }
 
+.inventory-value .inventory-value-breakdown {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+}
+
+.inventory-value .inventory-value-breakdown strong {
+  font-size: 1rem;
+}
+
 .inventory-table {
   width: 100%;
   border-collapse: collapse;

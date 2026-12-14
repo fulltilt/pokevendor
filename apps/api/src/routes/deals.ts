@@ -20,6 +20,65 @@ const normalizeFinalizedPercentage = (value: unknown): number => {
   return Math.min(Math.max(parsed, 0), 100);
 };
 
+const normalizeSellPercentage = (value: unknown): number => {
+  const parsed = Number(value);
+  if (value === undefined || value === null || !Number.isFinite(parsed)) {
+    return 100;
+  }
+  return Math.min(Math.max(parsed, 0), 200);
+};
+
+const applySellPercentageToOutgoing = async (
+  tx: Prisma.TransactionClient,
+  outgoingItems: Array<{
+    id: string;
+    price: number;
+    quantity: number;
+    itemType: string;
+  }>,
+  sellPercentage: number,
+) => {
+  const items = outgoingItems.filter((item) => item.itemType !== "cash");
+  if (Math.abs(sellPercentage - 100) < 0.0001 || items.length === 0) {
+    return;
+  }
+
+  const factor = sellPercentage / 100;
+  const baseTotal = items.reduce(
+    (sum, item) => sum + Number(item.price) * item.quantity,
+    0,
+  );
+  const targetTotal = Number((baseTotal * factor).toFixed(2));
+  const unitPrices = new Map(
+    items.map((item) => [
+      item.id,
+      Number((Number(item.price) * factor).toFixed(2)),
+    ]),
+  );
+
+  // Absorb per-item rounding drift into a qty-1 item so the total matches exactly.
+  const roundedTotal = items.reduce(
+    (sum, item) => sum + (unitPrices.get(item.id) ?? 0) * item.quantity,
+    0,
+  );
+  const drift = Number((targetTotal - roundedTotal).toFixed(2));
+  const absorber = [...items].reverse().find((item) => item.quantity === 1);
+  if (Math.abs(drift) >= 0.005 && absorber) {
+    const current = unitPrices.get(absorber.id) ?? 0;
+    unitPrices.set(
+      absorber.id,
+      Math.max(0, Number((current + drift).toFixed(2))),
+    );
+  }
+
+  for (const item of items) {
+    await tx.dealItem.update({
+      where: { id: item.id },
+      data: { price: unitPrices.get(item.id) ?? Number(item.price) },
+    });
+  }
+};
+
 // InventoryItem.cardId is required, so manual deal items get a placeholder Card like manual inventory adds.
 const ensureManualCardForDealItem = async (
   tx: Prisma.TransactionClient,
@@ -221,6 +280,7 @@ const rollbackFinalizedDealInventorySync = async (
 const finalizeDealWithInventorySync = async (
   dealId: string,
   incomingPercentage: number,
+  sellPercentage = 100,
 ) => {
   return prisma.$transaction(async (tx) => {
     const existingDeal = await tx.deal.findUnique({
@@ -283,6 +343,7 @@ const finalizeDealWithInventorySync = async (
       "in_case",
     );
     await applyOutgoingInventoryAdjustments(tx, outgoingItems);
+    await applySellPercentageToOutgoing(tx, outgoingItems, sellPercentage);
 
     return tx.deal.update({
       where: { id: dealId },
@@ -741,9 +802,11 @@ router.post("/:dealId/finalize", async (req: Request, res: Response) => {
       req.body?.percentage;
     const incomingPercentage =
       normalizeFinalizedPercentage(requestedPercentage);
+    const sellPercentage = normalizeSellPercentage(req.body?.sellPercentage);
     const deal = await finalizeDealWithInventorySync(
       dealId,
       incomingPercentage,
+      sellPercentage,
     );
 
     const incoming = deal.items.filter((item) => item.direction === "incoming");

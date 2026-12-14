@@ -381,15 +381,22 @@ router.get("/", async (req: Request, res: Response) => {
     `;
     const total = Number(countResult[0]?.count ?? 0);
 
-    // Get total value
-    const valueResult = await prisma.$queryRaw<[{ total: number }]>`
-      SELECT COALESCE(SUM(
-        COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity
-      ), 0)::float AS total
+    // Get total value, plus breakdown by storage type
+    const valueResult = await prisma.$queryRaw<
+      [{ total: number; inCase: number; notInCase: number }]
+    >`
+      SELECT
+        COALESCE(SUM(COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity), 0)::float AS total,
+        COALESCE(SUM(COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity) FILTER (WHERE "storageType" = 'in_case'), 0)::float AS "inCase",
+        COALESCE(SUM(COALESCE("priceCurrentAsk", "pricePurchasedAt") * quantity) FILTER (WHERE "storageType" = 'not_in_case'), 0)::float AS "notInCase"
       FROM "InventoryItem"
       ${whereClause}
     `;
     const totalValue = Number(valueResult[0]?.total ?? 0);
+    const valueByStorage = {
+      in_case: Number(valueResult[0]?.inCase ?? 0),
+      not_in_case: Number(valueResult[0]?.notInCase ?? 0),
+    };
 
     // Determine sort order
     let orderClause = '"createdAt" DESC';
@@ -427,6 +434,7 @@ router.get("/", async (req: Request, res: Response) => {
       items: orderedItems,
       total,
       totalValue,
+      valueByStorage,
       limit,
       offset,
     });
