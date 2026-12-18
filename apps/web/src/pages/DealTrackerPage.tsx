@@ -873,6 +873,7 @@ export const DealTrackerPage: FC = () => {
         name?: string | null;
         number?: string | null;
         image?: string | null;
+        set?: { id?: string | null; name?: string | null };
         similarity?: number;
         distances?: { phash?: number; dhash?: number; total?: number };
       };
@@ -883,6 +884,9 @@ export const DealTrackerPage: FC = () => {
           name: m.name ?? undefined,
           number: m.number ?? undefined,
           images: m.image ? { small: m.image, large: m.image } : undefined,
+          set: m.set
+            ? { id: m.set.id ?? undefined, name: m.set.name ?? undefined }
+            : undefined,
         },
       }));
       setScanCandidates(cards);
@@ -2192,6 +2196,12 @@ export const DealTrackerPage: FC = () => {
                               ? " · "
                               : ""}
                             {candidate.data.set?.name ?? ""}
+                            {candidate.data.set?.id
+                              ? ` · ${candidate.data.set.id}`
+                              : ""}
+                          </span>
+                          <span className="scan-candidate-meta">
+                            {candidate.id}
                           </span>
                         </div>
                         <button

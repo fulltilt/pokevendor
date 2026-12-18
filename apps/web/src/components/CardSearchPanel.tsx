@@ -11,6 +11,7 @@ interface SearchCardData {
     large?: string;
   };
   set?: {
+    id?: string;
     name?: string;
     symbol?: string;
     images?: {

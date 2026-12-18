@@ -167,9 +167,7 @@ const getTcgcsvPrices = async (
   const printing = pickPrinting(
     rows.map((r) => r.subTypeName.trim().toLowerCase()),
   );
-  const row = rows.find(
-    (r) => r.subTypeName.trim().toLowerCase() === printing,
-  );
+  const row = rows.find((r) => r.subTypeName.trim().toLowerCase() === printing);
   return {
     nm: toFiniteNumber(row?.marketPrice ?? row?.midPrice ?? null),
     lp: null,
@@ -378,6 +376,7 @@ type CardDisplayData = {
   name: string | null;
   number: string | null;
   image: string | null;
+  set: { id: string | null; name: string | null };
 };
 
 const toCardDisplayData = (card: CardRowLite | undefined): CardDisplayData => {
@@ -387,6 +386,7 @@ const toCardDisplayData = (card: CardRowLite | undefined): CardDisplayData => {
         number?: unknown;
         localId?: unknown;
         images?: { small?: unknown; large?: unknown };
+        set?: { id?: unknown; name?: unknown };
       }
     | undefined;
 
@@ -408,7 +408,58 @@ const toCardDisplayData = (card: CardRowLite | undefined): CardDisplayData => {
     name: typeof data?.name === "string" ? data.name : null,
     number,
     image,
+    set: {
+      id: typeof data?.set?.id === "string" ? data.set.id : null,
+      name: typeof data?.set?.name === "string" ? data.set.name : null,
+    },
   };
+};
+
+const buildRecognitionImageVariants = async (
+  imageBuffer: Buffer,
+): Promise<Buffer[]> => {
+  const orientedImage = await sharp(imageBuffer).rotate().toBuffer();
+  const { width, height } = await sharp(orientedImage).metadata();
+  if (!width || !height) return [orientedImage];
+
+  const variants = [orientedImage];
+  const aspectRatios = [5 / 7, 0.66];
+  const scales = [0.92, 0.78];
+  const crops: Array<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  }> = [];
+
+  for (const aspectRatio of aspectRatios) {
+    const regionWidth = Math.min(width, Math.round(height * aspectRatio));
+    const regionHeight = Math.min(
+      height,
+      Math.round(regionWidth / aspectRatio),
+    );
+
+    for (const scale of scales) {
+      const cropWidth = Math.max(1, Math.round(regionWidth * scale));
+      const cropHeight = Math.max(1, Math.round(regionHeight * scale));
+      crops.push({
+        left: Math.max(0, Math.round((width - cropWidth) / 2)),
+        top: Math.max(0, Math.round((height - cropHeight) / 2)),
+        width: cropWidth,
+        height: cropHeight,
+      });
+    }
+  }
+
+  const croppedVariants = await Promise.all(
+    crops.map(({ left, top, width: cropWidth, height: cropHeight }) =>
+      sharp(orientedImage)
+        .extract({ left, top, width: cropWidth, height: cropHeight })
+        .toBuffer(),
+    ),
+  );
+
+  return [...variants, ...croppedVariants];
 };
 
 type EmbeddingSearchRow = {
@@ -677,15 +728,40 @@ router.post(
       const embeddingSource =
         parseOptionalText(body.embeddingSource) || "vision-v1";
 
-      const queryEmbedding = await computeVisionEmbeddingFromBuffer(
+      const imageVariants = await buildRecognitionImageVariants(
         recognitionInput.imageBuffer,
       );
-
-      const annRows = await embeddingAnnSearch(
-        queryEmbedding,
-        topK,
-        embeddingSource,
+      const queryEmbeddings = await Promise.all(
+        imageVariants.map((image) => computeVisionEmbeddingFromBuffer(image)),
       );
+      const variantRows = await Promise.all(
+        queryEmbeddings.map((embedding) =>
+          embeddingAnnSearch(embedding, topK, embeddingSource),
+        ),
+      );
+      const fusedMatches = new Map<
+        string,
+        { rankScore: number; similarity: number }
+      >();
+
+      for (const rows of variantRows) {
+        rows.forEach((row, index) => {
+          const current = fusedMatches.get(row.cardId) ?? {
+            rankScore: 0,
+            similarity: 0,
+          };
+          current.rankScore += 1 / (60 + index + 1);
+          current.similarity = Math.max(current.similarity, row.similarity);
+          fusedMatches.set(row.cardId, current);
+        });
+      }
+
+      const annRows = [...fusedMatches.entries()]
+        .map(([cardId, match]) => ({ cardId, ...match }))
+        .sort(
+          (a, b) => b.rankScore - a.rankScore || b.similarity - a.similarity,
+        )
+        .slice(0, topK);
 
       if (annRows.length === 0) {
         const fallbackMatches = await runHashFallbackRecognition(
@@ -699,7 +775,8 @@ router.post(
             imageUrl: recognitionInput.imageUrl,
             topK,
             embeddingSource,
-            embeddingDims: queryEmbedding.length,
+            embeddingDims: queryEmbeddings[0]?.length ?? 0,
+            imageVariants: imageVariants.length,
           },
           mode: "hash-fallback",
           matches: fallbackMatches,
@@ -730,7 +807,8 @@ router.post(
           imageUrl: recognitionInput.imageUrl,
           topK,
           embeddingSource,
-          embeddingDims: queryEmbedding.length,
+          embeddingDims: queryEmbeddings[0]?.length ?? 0,
+          imageVariants: imageVariants.length,
         },
         mode: "embedding-ann",
         scannedCards: annRows.length,
@@ -884,7 +962,10 @@ router.get("/:id/prices", async (req: Request, res: Response) => {
 
     if (card.tcgPlayerGroupId) {
       try {
-        const prices = await getTcgcsvPrices(card.tcgPlayerGroupId, tcgPlayerId);
+        const prices = await getTcgcsvPrices(
+          card.tcgPlayerGroupId,
+          tcgPlayerId,
+        );
         if (hasAnyPrice(prices)) {
           return respond(prices, "tcgcsv");
         }
